@@ -31,20 +31,59 @@ const loomInputSchema = z.object({
   })
 });
 
-function safeJsonParse(text: string): any {
-  try {
-    return JSON.parse(text);
-  } catch {
-    const match = text.match(/\{[\s\S]*\}/);
-    if (match) return JSON.parse(match[0]);
-    throw new Error("模型未返回合法 JSON");
-  }
-}
-
 function maskKey(key?: string) {
   if (!key) return "missing";
   if (key.length <= 8) return `${key.slice(0, 2)}***`;
   return `${key.slice(0, 4)}***${key.slice(-4)}`;
+}
+
+function extractFirstJsonObject(text: string): string {
+  const start = text.indexOf("{");
+  if (start === -1) {
+    throw new Error("模型返回中没有找到 JSON 对象起点");
+  }
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === "\"") {
+      inString = true;
+      continue;
+    }
+
+    if (ch === "{") depth++;
+    if (ch === "}") depth--;
+
+    if (depth === 0) {
+      return text.slice(start, i + 1);
+    }
+  }
+
+  throw new Error("模型返回的 JSON 对象不完整");
+}
+
+function safeJsonParse(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const jsonText = extractFirstJsonObject(text);
+    return JSON.parse(jsonText);
+  }
 }
 
 export async function POST(req: Request) {
@@ -54,11 +93,13 @@ export async function POST(req: Request) {
 
     const response = await client.chat.completions.create({
       model: MODEL_NAME,
-      temperature: 0.3,
+      temperature: 0.2,
       messages: [
         {
           role: "system",
-          content: loomSystemPrompt
+          content:
+            loomSystemPrompt +
+            "\n\n你必须只输出一个 JSON 对象。不要输出 markdown，不要输出解释，不要输出额外说明，不要在 JSON 前后添加任何字符。"
         },
         {
           role: "user",
