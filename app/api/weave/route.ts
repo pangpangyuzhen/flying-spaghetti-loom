@@ -86,32 +86,74 @@ function safeJsonParse(text: string): any {
   }
 }
 
+async function requestLoom(input: LoomInput, compact = false) {
+  const compactRule = compact
+    ? `
+额外要求：
+1. 输出必须更短、更紧凑。
+2. known_information 最多 3 条。
+3. unknown_information 最多 3 条。
+4. inferred_information 最多 3 条。
+5. actors 最多 3 个。
+6. relations 最多 3 条。
+7. turning_points 最多 3 条。
+8. risks 最多 3 条。
+9. interventions 最多 3 条。
+10. world_rules 最多 3 条。
+11. 每个 description 尽量控制在一句话。
+`
+    : "";
+
+  const response = await client.chat.completions.create({
+    model: MODEL_NAME,
+    temperature: 0.2,
+    max_tokens: 2200,
+    messages: [
+      {
+        role: "system",
+        content:
+          loomSystemPrompt +
+          `
+你必须只输出一个 JSON 对象。
+不要输出 markdown。
+不要输出解释。
+不要输出代码块。
+不要在 JSON 前后添加任何字符。
+` +
+          compactRule
+      },
+      {
+        role: "user",
+        content: buildLoomUserPrompt(input)
+      }
+    ]
+  });
+
+  const content = response.choices?.[0]?.message?.content || "{}";
+  return safeJsonParse(content) as LoomOutput;
+}
+
 export async function POST(req: Request) {
   try {
     const rawBody = await req.json();
     const input = loomInputSchema.parse(rawBody) as LoomInput;
 
-    const response = await client.chat.completions.create({
-      model: MODEL_NAME,
-      temperature: 0.2,
-      messages: [
-        {
-          role: "system",
-          content:
-            loomSystemPrompt +
-            "\n\n你必须只输出一个 JSON 对象。不要输出 markdown，不要输出解释，不要输出额外说明，不要在 JSON 前后添加任何字符。"
-        },
-        {
-          role: "user",
-          content: buildLoomUserPrompt(input)
-        }
-      ]
-    });
+    try {
+      const parsed = await requestLoom(input, false);
+      return NextResponse.json(parsed);
+    } catch (firstError: any) {
+      const firstMsg = firstError?.message || "";
 
-    const content = response.choices?.[0]?.message?.content || "{}";
-    const parsed = safeJsonParse(content) as LoomOutput;
+      if (
+        firstMsg.includes("JSON 对象不完整") ||
+        firstMsg.includes("Unexpected end of JSON input")
+      ) {
+        const parsed = await requestLoom(input, true);
+        return NextResponse.json(parsed);
+      }
 
-    return NextResponse.json(parsed);
+      throw firstError;
+    }
   } catch (error: any) {
     console.error("weave route error full:", error);
 
