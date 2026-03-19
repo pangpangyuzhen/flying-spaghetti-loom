@@ -76,6 +76,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(
       {
+        error: error?.message || "weave_failed",
         debug: {
           model: MODEL_NAME,
           baseURL: process.env.MINIMAX_BASE_URL || "https://api.minimaxi.com/v1",
