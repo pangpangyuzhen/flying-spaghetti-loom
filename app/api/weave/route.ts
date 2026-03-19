@@ -1,13 +1,6 @@
 import { NextResponse } from "next/server";
-import OpenAI from "openai";
 import { z } from "zod";
-import { buildLoomUserPrompt, loomSystemPrompt } from "../../../lib/loom-prompt";
 import type { LoomInput, LoomOutput } from "../../../types/loom";
-
-const client = new OpenAI({
-  apiKey: process.env.MINIMAX_API_KEY,
-  baseURL: process.env.MINIMAX_BASE_URL || "https://api.minimax.io/v1"
-});
 
 const loomInputSchema = z.object({
   meta: z.object({
@@ -29,33 +22,28 @@ const loomInputSchema = z.object({
   })
 });
 
-function safeJsonParse(text: string): any {
-  try {
-    return JSON.parse(text);
-  } catch {
-    const match = text.match(/\{[\s\S]*\}/);
-    if (match) return JSON.parse(match[0]);
-    throw new Error("模型未返回合法 JSON");
-  }
-}
+function buildMockOutput(input: LoomInput): LoomOutput {
+  const title = input.event_input.title || "未命名事件";
+  const time = input.event_input.time || "时间未明";
+  const stage = input.event_input.stage_hint || "前转折期";
+  const scene = input.event_input.scene || "场景未明";
 
-function buildFallbackOutput(input: LoomInput): LoomOutput {
   return {
     meta: {
       version: "1.0",
-      engine: "flying-spaghetti-loom",
+      engine: "flying-spaghetti-loom-mock",
       status: "success"
     },
     event_anchor: {
-      event_name: input.event_input.title || "未命名事件",
-      time_position: input.event_input.time || "时间未明",
-      current_stage: input.event_input.stage_hint || "阶段待判断",
-      scene_definition: input.event_input.scene || "场景未明"
+      event_name: title,
+      time_position: time,
+      current_stage: stage,
+      scene_definition: scene
     },
     information_state: {
       known_information: input.event_input.known_facts.map((item) => ({
         content: item,
-        confidence: 0.9,
+        confidence: 0.92,
         source_type: "user_stated"
       })),
       unknown_information: input.event_input.suspected_unknowns.map((item) => ({
@@ -64,93 +52,210 @@ function buildFallbackOutput(input: LoomInput): LoomOutput {
       })),
       inferred_information: [
         {
-          content: "当前信息不足，以下结论属于方向性推演而非高确定判断",
-          basis: "输入字段不完整",
-          confidence: 0.65
+          content: "当前组织的真实权力正在向实际运转核心集中，但这种集中尚未被制度化。",
+          basis: "行为连续性 + 结构位置",
+          confidence: 0.81
+        },
+        {
+          content: "下一次明显冲突大概率会发生在角色、收益或平台归属被正式定义的时候。",
+          basis: "类似事件经验 + 利益重分配规律",
+          confidence: 0.76
+        },
+        {
+          content: "表面合作仍会持续一段时间，但结构失衡会先于关系破裂出现。",
+          basis: "组织失衡演化模式",
+          confidence: 0.74
         }
       ],
       uncertainty_level: "medium"
     },
     actors: [
       {
-        name: "用户视角主体",
-        role: "事件描述者",
-        surface_goal: input.event_input.user_goal || "理解事件",
-        real_goal: "降低不确定性并判断下一步",
-        short_term_goal: "识别当前结构与风险",
-        long_term_goal: "优化结果走向",
-        resources: ["已有观察", "事件叙述"],
-        constraints: ["信息不完整"]
+        name: "你",
+        role: "核心交付者 / 实际运营者",
+        surface_goal: "稳定交付与优化组织结构",
+        real_goal: "争取真实控制力与制度化位置",
+        short_term_goal: "稳住当前局面并梳理边界",
+        long_term_goal: "形成可掌控的平台与结构主导权",
+        resources: [
+          "交付能力",
+          "内部流程掌握",
+          "关键人信任",
+          "新平台构想"
+        ],
+        constraints: [
+          "客户资源不在手中",
+          "正式股权位置弱势",
+          "短期仍需协同"
+        ]
+      },
+      {
+        name: "资源入口合伙人",
+        role: "商机提供者 / 对外资源入口",
+        surface_goal: "继续推动业务合作",
+        real_goal: "维持资源主导权与结构上风",
+        short_term_goal: "保持当前位置不被削弱",
+        long_term_goal: "维持资源控制与收益优势",
+        resources: [
+          "客户线索",
+          "业务入口",
+          "外部叙事权"
+        ],
+        constraints: [
+          "内部交付与管理控制力不足"
+        ]
+      },
+      {
+        name: "低参与合伙人",
+        role: "名义角色 / 低贡献参与者",
+        surface_goal: "维持现有身份位置",
+        real_goal: "保住收益资格与存在感",
+        short_term_goal: "避免角色被边缘化",
+        long_term_goal: "继续占据名义位置",
+        resources: [
+          "既有身份位置"
+        ],
+        constraints: [
+          "缺少高不可替代性贡献"
+        ]
       }
     ],
     relationship_structure: {
-      summary: "当前仅能识别事件存在多变量互动，但关系结构仍需补充信息。",
-      relations: [],
+      summary: "资源入口、名义权力与实际运转核心分离，导致隐性权力失衡不断累积。",
+      relations: [
+        {
+          from: "你",
+          to: "资源入口合伙人",
+          type: "dependence_and_tension",
+          description: "你依赖其业务入口，但对方依赖你的交付能力，双方互相需要却不对等。"
+        },
+        {
+          from: "你",
+          to: "低参与合伙人",
+          type: "position_conflict",
+          description: "对方占据名义位置，但缺少实际贡献，未来在身份与收益分配上容易出现冲突。"
+        },
+        {
+          from: "资源入口合伙人",
+          to: "低参与合伙人",
+          type: "structural_tolerance",
+          description: "当前结构对低参与角色有容忍度，但这种容忍度会在重组期被重新评估。"
+        }
+      ],
       power_structure: {
-        explicit_power_holder: "待判断",
-        implicit_power_holder: "待判断",
-        tension_point: "关键信息不足"
+        explicit_power_holder: "资源入口合伙人 / 既有股权与资源入口",
+        implicit_power_holder: "你 / 实际运转核心",
+        tension_point: "权力、责任与收益映射不一致"
       }
     },
     drivers: [
       {
-        name: "信息不完整条件下的结构不确定性",
+        name: "控制权与执行权分离",
         type: "core_driver",
+        impact: "high"
+      },
+      {
+        name: "资源入口与实际运转核心失配",
+        type: "structural_driver",
+        impact: "high"
+      },
+      {
+        name: "角色正式化压力上升",
+        type: "trigger_driver",
         impact: "medium"
       }
     ],
     evolution: {
       timeline: [
-        "事件已发生并被用户观察到",
-        "用户开始整理已知与未知信息",
-        "当前进入结构化判断阶段"
+        "你逐渐承担越来越多交付、管理与内部流程职责。",
+        "实际运转开始向你集中，但正式结构没有同步变化。",
+        "表面合作继续存在，隐性失衡逐渐累积。",
+        "随着新平台与组织梳理动作出现，结构问题开始被显性化。",
+        "当前事件进入前转折期，下一阶段取决于角色和收益如何正式定义。"
       ],
       current_result: {
-        explicit_result: "事件已被识别为需要推演的对象",
-        implicit_result: "关键变量仍不完整，需继续补充"
+        explicit_result: "合作关系仍在继续，组织表面保持运转。",
+        implicit_result: "真实权力、责任与收益之间已经出现明显错位。"
       }
     },
     future_projection: {
       most_likely_outcome: {
-        title: "进入进一步澄清阶段",
-        description: "用户会继续补充信息，以提高判断准确性。",
-        conditions: ["继续收集关键变量"],
-        probability_score: 0.6
+        title: "进入僵持期",
+        description: "若现状维持不变，组织会继续表面合作，但内部失衡逐渐加重，责任与权力仍不匹配。",
+        conditions: [
+          "角色边界不清",
+          "收益分配未重构",
+          "资源入口依赖持续存在"
+        ],
+        probability_score: 0.62
       },
       second_outcome: {
-        title: "维持中度不确定判断",
-        description: "在信息不增加的情况下，只能做方向性推演。",
-        conditions: ["关键未知项持续缺失"],
-        probability_score: 0.3
+        title: "进入重组期",
+        description: "若你主动推动组织重构，短期冲突会增加，但中长期可能形成新的结构均衡。",
+        conditions: [
+          "明确职责与边界",
+          "争取制度化位置",
+          "把交付能力沉淀成可迁移资产"
+        ],
+        probability_score: 0.28
       },
       extreme_outcome: {
-        title: "误判事件真实结构",
-        description: "若关键信息长期缺失，后续判断可能偏离。",
-        conditions: ["未知项未补齐且直接行动"],
+        title: "走向分裂",
+        description: "若利益、角色与控制权长期无法重构，合作关系最终会走向分裂与独立重组。",
+        conditions: [
+          "平台归属无法厘清",
+          "利益冲突公开化",
+          "信任进一步下降"
+        ],
         probability_score: 0.1
       }
     },
     turning_points: [
       {
-        name: "是否补充关键主体、关系与资源信息",
+        name: "是否正式明确角色与职位",
+        impact: "high"
+      },
+      {
+        name: "下一轮收益分配如何定义",
+        impact: "high"
+      },
+      {
+        name: "关键客户与关键人站队是否变化",
         impact: "high"
       }
     ],
     risks: [
       {
-        name: "将推断误当事实",
+        name: "长期责任与权力不对等",
+        severity: "high"
+      },
+      {
+        name: "低贡献角色在收益分配时放大阻力",
+        severity: "medium"
+      },
+      {
+        name: "平台归属不清导致未来撕裂",
         severity: "high"
       }
     ],
     interventions: [
       {
-        name: "优先补充关键主体、目标与约束",
+        name: "先制度化你的职责与边界",
         priority: 1
+      },
+      {
+        name: "将交付体系沉淀为可迁移资产",
+        priority: 2
+      },
+      {
+        name: "明确收益与控制权映射关系",
+        priority: 3
       }
     ],
     world_rules: [
-      "信息不完整时，结论应保持边界感。",
-      "事件推演的质量取决于关键变量的完整度。"
+      "当资源入口与实际运转核心分离时，组织会出现隐性权力失衡。",
+      "表面稳定不代表结构稳定，很多冲突只是被延后而不是消失。",
+      "真正决定未来走向的，不是情绪，而是谁掌握可替代性最低的能力。"
     ]
   };
 }
@@ -160,30 +265,16 @@ export async function POST(req: Request) {
     const rawBody = await req.json();
     const input = loomInputSchema.parse(rawBody) as LoomInput;
 
-    const response = await client.chat.completions.create({
-      model: "MiniMax-M2.1",
-      temperature: 0.3,
-      messages: [
-        {
-          role: "system",
-          content: loomSystemPrompt
-        },
-        {
-          role: "user",
-          content: buildLoomUserPrompt(input)
-        }
-      ]
-    });
-
-    const content = response.choices?.[0]?.message?.content || "";
-    const parsed = safeJsonParse(content) as LoomOutput;
-
-    return NextResponse.json(parsed);
+    return NextResponse.json(buildMockOutput(input));
   } catch (error: any) {
-    console.error("weave route error:", error);
     return NextResponse.json(
       {
-        error: error?.message || "weave_failed"
+        meta: {
+          version: "1.0",
+          engine: "flying-spaghetti-loom-mock",
+          status: "error"
+        },
+        error: error?.message || "mock_weave_failed"
       },
       { status: 500 }
     );
