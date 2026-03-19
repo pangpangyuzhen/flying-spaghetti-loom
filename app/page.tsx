@@ -90,7 +90,9 @@ function Pill({
   };
 
   return (
-    <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${tones[tone]}`}>
+    <span
+      className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${tones[tone]}`}
+    >
       {children}
     </span>
   );
@@ -98,6 +100,16 @@ function Pill({
 
 export default function HomePage() {
   const [input, setInput] = useState<LoomInput>(initialInput);
+  const [knownFactsText, setKnownFactsText] = useState(
+    initialInput.event_input.known_facts.join("\n")
+  );
+  const [unknownsText, setUnknownsText] = useState(
+    initialInput.event_input.suspected_unknowns.join("\n")
+  );
+  const [userGoalText, setUserGoalText] = useState(
+    initialInput.event_input.user_goal
+  );
+  const [domainText, setDomainText] = useState(initialInput.event_input.domain);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<LoomOutput | null>(null);
   const [error, setError] = useState("");
@@ -105,6 +117,28 @@ export default function HomePage() {
   async function handleWeave() {
     setLoading(true);
     setError("");
+    setResult(null);
+
+    const payload: LoomInput = {
+      ...input,
+      meta: {
+        ...input.meta,
+        request_id: `evt_${Date.now()}`
+      },
+      event_input: {
+        ...input.event_input,
+        known_facts: knownFactsText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        suspected_unknowns: unknownsText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        user_goal: userGoalText.trim() || "判断这个事件接下来会怎么变",
+        domain: domainText.trim() || "通用事件推演"
+      }
+    };
 
     try {
       const res = await fetch("/api/weave", {
@@ -112,13 +146,18 @@ export default function HomePage() {
         headers: {
           "Content-Type": "application/json"
         },
-        body: JSON.stringify(input)
+        body: JSON.stringify(payload)
       });
 
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data?.error || "请求失败");
+        throw new Error(
+          data?.error ||
+            data?.debug?.errorMessage ||
+            JSON.stringify(data?.debug || {}) ||
+            "请求失败"
+        );
       }
 
       setResult(data);
@@ -149,7 +188,7 @@ export default function HomePage() {
         >
           <div className="flex flex-wrap items-center gap-3">
             <Pill>Flying Spaghetti Loom</Pill>
-            <Pill tone="amber">高保真前端版</Pill>
+            <Pill tone="amber">V1.0版</Pill>
           </div>
 
           <h1 className="mt-5 text-4xl lg:text-6xl font-semibold tracking-tight leading-tight">
@@ -211,6 +250,23 @@ export default function HomePage() {
                 </div>
 
                 <div>
+                  <label className="block text-sm font-medium mb-2">阶段提示</label>
+                  <input
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-400"
+                    value={input.event_input.stage_hint || ""}
+                    onChange={(e) =>
+                      setInput({
+                        ...input,
+                        event_input: {
+                          ...input.event_input,
+                          stage_hint: e.target.value
+                        }
+                      })
+                    }
+                  />
+                </div>
+
+                <div>
                   <label className="block text-sm font-medium mb-2">场景</label>
                   <input
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-400"
@@ -225,9 +281,18 @@ export default function HomePage() {
                 </div>
 
                 <div>
+                  <label className="block text-sm font-medium mb-2">领域</label>
+                  <input
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-400"
+                    value={domainText}
+                    onChange={(e) => setDomainText(e.target.value)}
+                  />
+                </div>
+
+                <div>
                   <label className="block text-sm font-medium mb-2">事件原文</label>
                   <textarea
-                    rows={12}
+                    rows={8}
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-400"
                     value={input.event_input.raw_description}
                     onChange={(e) =>
@@ -242,6 +307,39 @@ export default function HomePage() {
                   />
                 </div>
 
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    已知事实（每行一条）
+                  </label>
+                  <textarea
+                    rows={6}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-400"
+                    value={knownFactsText}
+                    onChange={(e) => setKnownFactsText(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    怀疑未知（每行一条）
+                  </label>
+                  <textarea
+                    rows={5}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-400"
+                    value={unknownsText}
+                    onChange={(e) => setUnknownsText(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-2">你最想推什么</label>
+                  <input
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-400"
+                    value={userGoalText}
+                    onChange={(e) => setUserGoalText(e.target.value)}
+                  />
+                </div>
+
                 <button
                   onClick={handleWeave}
                   disabled={loading}
@@ -251,7 +349,7 @@ export default function HomePage() {
                 </button>
 
                 {error && (
-                  <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 whitespace-pre-wrap break-words">
                     {error}
                   </div>
                 )}
