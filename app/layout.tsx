@@ -2,7 +2,7 @@ import "./globals.css";
 import type { ReactNode } from "react";
 
 export const metadata = {
-  title: "Flying Spaghetti Loom",
+  title: "飞天意大利面神的织布机",
   description: "不完全信息下的事件推演系统"
 };
 
