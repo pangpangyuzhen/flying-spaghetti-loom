@@ -1,9 +1,20 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { ArrowLeft, AlertTriangle, Compass, GitBranch } from "lucide-react";
+import type { LoomOutput } from "../../types/loom";
 
 export default function ResultPage() {
+  const [result, setResult] = useState<LoomOutput | null>(null);
+
+  useEffect(() => {
+    const raw = localStorage.getItem("loom_result");
+    if (raw) {
+      setResult(JSON.parse(raw));
+    }
+  }, []);
+
   return (
     <main className="min-h-screen bg-slate-100 text-slate-900">
       <div className="max-w-[1600px] mx-auto px-4 lg:px-8 py-6 lg:py-8">
@@ -26,79 +37,75 @@ export default function ResultPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mt-6">
-          {[
-            ["最可能结果", "若现状维持不变，事件会进入表面稳定、内部失衡持续加剧的阶段。"],
-            ["第二可能结果", "若主动推动重构，短期冲突增加，但中长期可能形成新均衡。"],
-            ["极端结果", "若利益与控制权始终无法重构，关系或合作可能走向分裂。"]
-          ].map(([title, desc], idx) => (
-            <div key={title} className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
-              <div className="flex items-center justify-between">
-                <div className="text-xl font-semibold">{title}</div>
-                <div className="w-9 h-9 rounded-2xl bg-slate-100 flex items-center justify-center text-sm font-semibold">
-                  {idx + 1}
+        {!result ? (
+          <div className="mt-6 rounded-[28px] border border-slate-200 bg-white shadow-sm p-8 text-slate-600">
+            还没有真实推演结果。请先去“编织过程页”点击“开始真实推演”。
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mt-6">
+              {[
+                result.future_projection.most_likely_outcome,
+                result.future_projection.second_outcome,
+                result.future_projection.extreme_outcome
+              ].map((item, idx) => (
+                <div key={item.title} className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xl font-semibold">{item.title}</div>
+                    <div className="w-9 h-9 rounded-2xl bg-slate-100 flex items-center justify-center text-sm font-semibold">
+                      {idx + 1}
+                    </div>
+                  </div>
+                  <p className="mt-4 text-sm text-slate-600 leading-7">{item.description}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mt-6">
+              <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
+                <div className="flex items-center gap-2 text-slate-900 font-semibold">
+                  <GitBranch className="w-4 h-4" />
+                  关键转折点
+                </div>
+                <div className="mt-4 space-y-3">
+                  {result.turning_points.map((item, idx) => (
+                    <div key={idx} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                      {item.name}
+                    </div>
+                  ))}
                 </div>
               </div>
-              <p className="mt-4 text-sm text-slate-600 leading-7">{desc}</p>
-            </div>
-          ))}
-        </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mt-6">
-          <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
-            <div className="flex items-center gap-2 text-slate-900 font-semibold">
-              <GitBranch className="w-4 h-4" />
-              关键转折点
-            </div>
-            <div className="mt-4 space-y-3">
-              {[
-                "角色是否正式明确",
-                "收益分配是否重构",
-                "关键资源是否发生转移"
-              ].map((item) => (
-                <div key={item} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                  {item}
+              <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
+                <div className="flex items-center gap-2 text-slate-900 font-semibold">
+                  <AlertTriangle className="w-4 h-4" />
+                  风险点
                 </div>
-              ))}
-            </div>
-          </div>
+                <div className="mt-4 space-y-3">
+                  {result.risks.map((item, idx) => (
+                    <div key={idx} className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                      {item.name}
+                    </div>
+                  ))}
+                </div>
+              </div>
 
-          <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
-            <div className="flex items-center gap-2 text-slate-900 font-semibold">
-              <AlertTriangle className="w-4 h-4" />
-              风险点
-            </div>
-            <div className="mt-4 space-y-3">
-              {[
-                "长期责任与权力不对等",
-                "低贡献角色在利益分配时放大阻力",
-                "平台归属不清导致未来撕裂"
-              ].map((item) => (
-                <div key={item} className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                  {item}
+              <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
+                <div className="flex items-center gap-2 text-slate-900 font-semibold">
+                  <Compass className="w-4 h-4" />
+                  干预点
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
-            <div className="flex items-center gap-2 text-slate-900 font-semibold">
-              <Compass className="w-4 h-4" />
-              干预点
-            </div>
-            <div className="mt-4 space-y-3">
-              {[
-                "先制度化职责与边界",
-                "将能力沉淀成可迁移资产",
-                "明确收益与控制权映射关系"
-              ].map((item) => (
-                <div key={item} className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-                  {item}
+                <div className="mt-4 space-y-3">
+                  {result.interventions.map((item, idx) => (
+                    <div key={idx} className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                      {item.name}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </div>
             </div>
-          </div>
-        </div>
+          </>
+        )}
       </div>
     </main>
   );
