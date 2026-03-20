@@ -34,13 +34,17 @@ function isValidLoomOutput(data: any): data is LoomOutput {
 
 export default function ResultPage() {
   const [result, setResult] = useState<LoomOutput | null>(null);
+  const [rawResult, setRawResult] = useState<any>(null);
 
   useEffect(() => {
-    const data = safeReadJson("loom_result");
-    if (isValidLoomOutput(data)) {
-      setResult(data);
+    const raw = safeReadJson("loom_result_raw");
+    const parsed = safeReadJson("loom_result");
+
+    setRawResult(raw);
+
+    if (isValidLoomOutput(parsed)) {
+      setResult(parsed);
     } else {
-      localStorage.removeItem("loom_result");
       setResult(null);
     }
   }, []);
@@ -71,8 +75,17 @@ export default function ResultPage() {
         </div>
 
         {!result ? (
-          <div className="mt-6 rounded-[28px] border border-slate-200 bg-white shadow-sm p-8 text-slate-600">
-            还没有可用的真实推演结果，或者本地缓存结果格式无效。请先返回“编织过程页”重新点击“开始真实推演”。
+          <div className="mt-6 space-y-6">
+            <div className="rounded-[28px] border border-amber-200 bg-amber-50 shadow-sm p-8 text-amber-800">
+              当前没有可用的标准推演结果。下面展示的是接口原始返回，方便定位问题。
+            </div>
+
+            <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
+              <div className="text-xl font-semibold">接口原始返回</div>
+              <pre className="mt-4 whitespace-pre-wrap break-words text-sm text-slate-700 leading-7">
+                {rawResult ? JSON.stringify(rawResult, null, 2) : "没有读取到 loom_result_raw"}
+              </pre>
+            </div>
           </div>
         ) : (
           <>
