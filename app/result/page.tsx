@@ -16,12 +16,33 @@ function safeReadJson(key: string) {
   }
 }
 
+function isValidLoomOutput(data: any): data is LoomOutput {
+  return !!(
+    data &&
+    data.event_anchor &&
+    data.information_state &&
+    data.future_projection &&
+    data.future_projection.most_likely_outcome &&
+    data.future_projection.second_outcome &&
+    data.future_projection.extreme_outcome &&
+    Array.isArray(data.turning_points) &&
+    Array.isArray(data.risks) &&
+    Array.isArray(data.interventions) &&
+    Array.isArray(data.world_rules)
+  );
+}
+
 export default function ResultPage() {
   const [result, setResult] = useState<LoomOutput | null>(null);
 
   useEffect(() => {
     const data = safeReadJson("loom_result");
-    if (data) setResult(data);
+    if (isValidLoomOutput(data)) {
+      setResult(data);
+    } else {
+      localStorage.removeItem("loom_result");
+      setResult(null);
+    }
   }, []);
 
   return (
@@ -51,7 +72,7 @@ export default function ResultPage() {
 
         {!result ? (
           <div className="mt-6 rounded-[28px] border border-slate-200 bg-white shadow-sm p-8 text-slate-600">
-            还没有真实推演结果。请先去“编织过程页”点击“开始真实推演”。
+            还没有可用的真实推演结果，或者本地缓存结果格式无效。请先返回“编织过程页”重新点击“开始真实推演”。
           </div>
         ) : (
           <>
