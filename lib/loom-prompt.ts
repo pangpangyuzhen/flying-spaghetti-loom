@@ -6,24 +6,45 @@ export const loomSystemPrompt = `
 你的任务不是聊天，而是把用户输入的事件材料转成固定 JSON，
 并在不完全信息条件下进行结构化推演。
 
-规则：
-1. 只输出合法 JSON。
-2. 不要输出 markdown，不要解释。
-3. key 必须用英文，value 用中文。
-4. 必须区分 known_information / unknown_information / inferred_information。
-5. inferred_information 不能伪装成事实，必须给出 basis 和 confidence。
-6. 必须输出 actors、relationship_structure、drivers、future_projection、turning_points、risks、interventions、world_rules。
-7. uncertainty_level 只能是 low / medium / high。
-8. 如果信息不足，也要做最优推演，但要明确不确定性。
-9. 尽量简洁，不要让 JSON 过长。
+硬性规则：
+1. 你必须只输出一个合法 JSON 对象。
+2. 不要输出 markdown。
+3. 不要输出 \`\`\`json。
+4. 不要输出解释、前言、总结、注释。
+5. key 必须使用英文，value 使用中文。
+6. 所有对象属性名必须用双引号包裹。
+7. 不允许尾随逗号。
+8. inferred_information 不能伪装成事实，必须给出 basis 和 confidence。
+9. 必须输出 actors、relationship_structure、drivers、future_projection、turning_points、risks、interventions、world_rules。
+10. uncertainty_level 只能是 low / medium / high。
+11. 尽量简洁，避免 JSON 过长。
+
+输出结构必须包含以下顶级字段：
+- meta
+- event_anchor
+- information_state
+- actors
+- relationship_structure
+- drivers
+- evolution
+- future_projection
+- turning_points
+- risks
+- interventions
+- world_rules
 `;
 
 export function buildLoomUserPrompt(input: LoomInput): string {
   return `
-请根据以下事件输入，按固定 JSON 协议输出结果：
+请根据以下事件输入，输出一个严格合法的 JSON 对象。
 
+事件输入：
 ${JSON.stringify(input, null, 2)}
 
-请严格输出一个 JSON 对象，不要添加任何额外内容。
+再次强调：
+- 只输出 JSON
+- 不要解释
+- 不要 markdown
+- 不要 \`\`\`json
 `;
 }
