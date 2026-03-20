@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Network, GitBranch, Layers3 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Network, GitBranch, Layers3, Sparkles } from "lucide-react";
+import type { LoomInput, LoomOutput } from "../../types/loom";
 
 export default function WeavePage() {
   const [draft, setDraft] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const raw = localStorage.getItem("loom_draft");
@@ -24,6 +27,67 @@ export default function WeavePage() {
     return draft.unknown.split("\n").map((s: string) => s.trim()).filter(Boolean);
   }, [draft]);
 
+  async function handleRunProjection() {
+    if (!draft) return;
+
+    setLoading(true);
+    setError("");
+
+    const payload: LoomInput = {
+      meta: {
+        version: "1.0",
+        language: "zh-CN",
+        request_id: `evt_${Date.now()}`
+      },
+      event_input: {
+        title: draft.title || "未命名事件",
+        time: draft.time || "时间未明",
+        stage_hint: draft.stage || "",
+        scene: draft.scene || "场景未明",
+        raw_description: draft.raw || "",
+        known_facts: (draft.known || "")
+          .split("\n")
+          .map((s: string) => s.trim())
+          .filter(Boolean),
+        suspected_unknowns: (draft.unknown || "")
+          .split("\n")
+          .map((s: string) => s.trim())
+          .filter(Boolean),
+        user_goal: draft.goal || "判断这个事件接下来会怎么变",
+        domain: draft.domain || "通用事件推演",
+        analysis_mode: "standard"
+      }
+    };
+
+    try {
+      const res = await fetch("/api/weave", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(
+          data?.error ||
+            data?.debug?.errorMessage ||
+            JSON.stringify(data?.debug || {}) ||
+            "请求失败"
+        );
+      }
+
+      localStorage.setItem("loom_result", JSON.stringify(data as LoomOutput));
+      window.location.href = "/result";
+    } catch (err: any) {
+      setError(err.message || "推演失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-100 text-slate-900">
       <div className="max-w-[1600px] mx-auto px-4 lg:px-8 py-6 lg:py-8">
@@ -33,10 +97,14 @@ export default function WeavePage() {
             返回输入页
           </Link>
 
-          <Link href="/result" className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2.5 text-sm text-white">
-            查看推演结果
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+          <button
+            onClick={handleRunProjection}
+            disabled={loading || !draft}
+            className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2.5 text-sm text-white disabled:opacity-50"
+          >
+            {loading ? "正在推演..." : "开始真实推演"}
+            <Sparkles className="w-4 h-4" />
+          </button>
         </div>
 
         <div className="rounded-[32px] border border-slate-800 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-800 text-white shadow-xl p-8">
@@ -50,6 +118,12 @@ export default function WeavePage() {
             这里不是直接给答案，而是展示事件如何由已知、未知、推断、关系与驱动力，逐步织成对未来的判断。
           </p>
         </div>
+
+        {error && (
+          <div className="mt-6 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 whitespace-pre-wrap break-words">
+            {error}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 mt-6">
           <div className="xl:col-span-3 space-y-6">
