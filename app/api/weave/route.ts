@@ -38,11 +38,16 @@ function maskKey(key?: string) {
   return `${key.slice(0, 4)}***${key.slice(-4)}`;
 }
 
+function cleanupJsonLike(text: string): string {
+  return text
+    .replace(/```json/gi, "")
+    .replace(/```/g, "")
+    .trim();
+}
+
 function extractBalancedJson(text: string): string {
   const start = text.indexOf("{");
-  if (start === -1) {
-    throw new Error("模型返回中没有找到 JSON 对象起点");
-  }
+  if (start === -1) throw new Error("模型返回中没有找到 JSON 对象起点");
 
   let depth = 0;
   let inString = false;
@@ -78,13 +83,6 @@ function extractBalancedJson(text: string): string {
   throw new Error("模型返回的 JSON 对象不完整");
 }
 
-function cleanupJsonLike(text: string): string {
-  return text
-    .replace(/```json/gi, "")
-    .replace(/```/g, "")
-    .trim();
-}
-
 function extractJSON(text: string): any {
   const raw = cleanupJsonLike(text);
 
@@ -107,187 +105,286 @@ function extractJSON(text: string): any {
   throw new Error("模型返回不是合法JSON");
 }
 
-function buildMockOutput(input: LoomInput): LoomOutput {
-  const title = input.event_input.title || "未命名事件";
-  const time = input.event_input.time || "时间未明";
-  const stage = input.event_input.stage_hint || "前转折期";
-  const scene = input.event_input.scene || "场景未明";
+function arr<T>(v: any): T[] {
+  return Array.isArray(v) ? v : [];
+}
+
+function str(v: any, fallback = ""): string {
+  return typeof v === "string" ? v : fallback;
+}
+
+function num(v: any, fallback = 0.5): number {
+  return typeof v === "number" && !Number.isNaN(v) ? v : fallback;
+}
+
+function normalizeLoomOutput(raw: any, input: LoomInput): LoomOutput {
+  const eventAnchor =
+    typeof raw?.event_anchor === "object" && raw?.event_anchor !== null
+      ? raw.event_anchor
+      : {};
+
+  const infoState =
+    typeof raw?.information_state === "object" && raw?.information_state !== null
+      ? raw.information_state
+      : {};
+
+  const future =
+    typeof raw?.future_projection === "object" && raw?.future_projection !== null
+      ? raw.future_projection
+      : {};
+
+  const relationship =
+    typeof raw?.relationship_structure === "object" && raw?.relationship_structure !== null
+      ? raw.relationship_structure
+      : {};
+
+  const evolution =
+    typeof raw?.evolution === "object" && raw?.evolution !== null
+      ? raw.evolution
+      : {};
+
+  const knownFromRaw = arr<string>(infoState.known_information).map((item: any) =>
+    typeof item === "string"
+      ? { content: item, confidence: 0.9, source_type: "model_inferred" }
+      : {
+          content: str(item?.content),
+          confidence: num(item?.confidence, 0.9),
+          source_type: str(item?.source_type, "model_inferred")
+        }
+  );
+
+  const knownFromAlt = arr<string>(infoState.known).map((item: any) => ({
+    content: str(item),
+    confidence: 0.9,
+    source_type: "model_inferred"
+  }));
+
+  const unknownFromRaw = arr<any>(infoState.unknown_information).map((item: any) =>
+    typeof item === "string"
+      ? { content: item, importance: "high" as const }
+      : {
+          content: str(item?.content),
+          importance:
+            item?.importance === "low" || item?.importance === "medium" || item?.importance === "high"
+              ? item.importance
+              : "high"
+        }
+  );
+
+  const unknownFromAlt = arr<any>(infoState.suspected_unknowns).map((item: any) => ({
+    content: str(item),
+    importance: "high" as const
+  }));
+
+  const inferredFromRaw = arr<any>(infoState.inferred_information).map((item: any) =>
+    typeof item === "string"
+      ? { content: item, basis: "模型推断", confidence: 0.75 }
+      : {
+          content: str(item?.content),
+          basis: str(item?.basis, "模型推断"),
+          confidence: num(item?.confidence, 0.75)
+        }
+  );
+
+  const inferredFallback =
+    str(infoState?.basis) !== ""
+      ? [
+          {
+            content: str(infoState.basis),
+            basis: "模型总结",
+            confidence: 0.75
+          }
+        ]
+      : [];
+
+  const mostLikely =
+    typeof future?.most_likely_outcome === "object" && future?.most_likely_outcome !== null
+      ? future.most_likely_outcome
+      : {
+          title: str(future?.most_likely, "最可能结果"),
+          description: str(future?.most_likely, "当前暂无明确结果描述"),
+          conditions: [],
+          probability_score: 0.55
+        };
+
+  const secondOutcome =
+    typeof future?.second_outcome === "object" && future?.second_outcome !== null
+      ? future.second_outcome
+      : {
+          title: "第二可能结果",
+          description: str(future?.scenario_a || future?.scenario_b, "当前暂无第二结果描述"),
+          conditions: [],
+          probability_score: 0.3
+        };
+
+  const extremeOutcome =
+    typeof future?.extreme_outcome === "object" && future?.extreme_outcome !== null
+      ? future.extreme_outcome
+      : {
+          title: "极端结果",
+          description: str(future?.scenario_c || future?.scenario_b, "当前暂无极端结果描述"),
+          conditions: [],
+          probability_score: 0.15
+        };
 
   return {
     meta: {
-      version: "1.0",
-      engine: "flying-spaghetti-loom-mock",
+      version: str(raw?.meta?.version, input.meta.version || "1.0"),
+      engine: "flying-spaghetti-loom",
       status: "success"
     },
     event_anchor: {
-      event_name: title,
-      time_position: time,
-      current_stage: stage,
-      scene_definition: scene
+      event_name:
+        str(eventAnchor?.event_name) ||
+        str(raw?.event_anchor) ||
+        input.event_input.title,
+      time_position:
+        str(eventAnchor?.time_position) ||
+        input.event_input.time,
+      current_stage:
+        str(eventAnchor?.current_stage) ||
+        input.event_input.stage_hint ||
+        "阶段待判断",
+      scene_definition:
+        str(eventAnchor?.scene_definition) ||
+        input.event_input.scene
     },
     information_state: {
-      known_information: input.event_input.known_facts.slice(0, 5).map((item) => ({
-        content: item,
-        confidence: 0.92,
-        source_type: "user_stated"
-      })),
-      unknown_information: input.event_input.suspected_unknowns.slice(0, 5).map((item) => ({
-        content: item,
-        importance: "high"
-      })),
-      inferred_information: [
-        {
-          content: "当前事件已经进入需要明确关键变量与阶段判断的节点。",
-          basis: "输入材料中的事实、未知与问题目标",
-          confidence: 0.8
-        },
-        {
-          content: "表面现象之外，更深层可能是关系、资源、预期或边界的问题。",
-          basis: "多变量事件的常见结构特征",
-          confidence: 0.76
-        },
-        {
-          content: "在不完全信息下，更适合先做方向性推演，再做强结论。",
-          basis: "事件推演流程规则",
-          confidence: 0.83
-        }
-      ],
-      uncertainty_level: "medium"
+      known_information:
+        knownFromRaw.length > 0 ? knownFromRaw : knownFromAlt,
+      unknown_information:
+        unknownFromRaw.length > 0 ? unknownFromRaw : unknownFromAlt,
+      inferred_information:
+        inferredFromRaw.length > 0 ? inferredFromRaw : inferredFallback,
+      uncertainty_level:
+        infoState?.uncertainty_level === "low" ||
+        infoState?.uncertainty_level === "medium" ||
+        infoState?.uncertainty_level === "high"
+          ? infoState.uncertainty_level
+          : "medium"
     },
-    actors: [
-      {
-        name: "用户视角主体",
-        role: "事件描述者 / 决策者",
-        surface_goal: "理解当前局势",
-        real_goal: "降低不确定性并找到更优行动",
-        short_term_goal: "识别阶段与关键变量",
-        long_term_goal: "改善事件走向",
-        resources: ["已有观察", "连续感知", "问题意识"],
-        constraints: ["信息不完整", "部分变量只能推断"]
-      },
-      {
-        name: "外部关键影响方",
-        role: "环境 / 市场 / 对方主体",
-        surface_goal: "维持自身状态或利益",
-        real_goal: "在结构中争取更优位置",
-        short_term_goal: "控制风险或保持主动",
-        long_term_goal: "形成更稳定结果",
-        resources: ["结构位置", "外部变量"],
-        constraints: ["同样面临不确定性"]
-      }
-    ],
+    actors: arr<any>(raw?.actors).map((actor: any, idx: number) => ({
+      name: str(actor?.name || actor?.id, `主体${idx + 1}`),
+      role: str(actor?.role, "未定义角色"),
+      surface_goal:
+        str(actor?.surface_goal) ||
+        str(actor?.interest) ||
+        "待识别",
+      real_goal: str(actor?.real_goal, "待识别"),
+      short_term_goal: str(actor?.short_term_goal, "待识别"),
+      long_term_goal: str(actor?.long_term_goal, "待识别"),
+      resources: arr<string>(actor?.resources).length
+        ? arr<string>(actor?.resources)
+        : arr<string>(actor?.control),
+      constraints: arr<string>(actor?.constraints)
+    })),
     relationship_structure: {
-      summary: "当前事件中，表面叙事与底层结构并未完全重合，关键变量仍在逐步显性化。",
-      relations: [
-        {
-          from: "用户视角主体",
-          to: "外部关键影响方",
-          type: "tension_or_dependency",
-          description: "双方之间既有互动依赖，也存在潜在张力，关键在于目标与资源是否一致。"
-        }
-      ],
+      summary:
+        str(relationship?.summary) ||
+        str(relationship?.core_problem) ||
+        "当前关系结构待进一步明确。",
+      relations: arr<any>(relationship?.relations).map((r: any) => ({
+        from: str(r?.from),
+        to: str(r?.to),
+        type: str(r?.type, "relation"),
+        description: str(r?.description)
+      })),
       power_structure: {
-        explicit_power_holder: "待进一步确认",
-        implicit_power_holder: "更接近资源或结构核心的一方",
-        tension_point: "目标、资源与边界尚未完全对齐"
+        explicit_power_holder:
+          str(relationship?.power_structure?.explicit_power_holder) ||
+          str(relationship?.power_source) ||
+          "待判断",
+        implicit_power_holder:
+          str(relationship?.power_structure?.implicit_power_holder) ||
+          "待判断",
+        tension_point:
+          str(relationship?.power_structure?.tension_point) ||
+          str(relationship?.trust_gradient) ||
+          "待判断"
       }
     },
-    drivers: [
-      {
-        name: "信息不完全导致的结构不确定性",
-        type: "core_driver",
-        impact: "high"
-      },
-      {
-        name: "目标与资源的潜在错位",
-        type: "structural_driver",
-        impact: "medium"
-      },
-      {
-        name: "阶段变化带来的决策压力",
-        type: "trigger_driver",
-        impact: "medium"
-      }
-    ],
+    drivers: arr<any>(raw?.drivers).map((item: any) =>
+      typeof item === "string"
+        ? { name: item, type: "driver", impact: "medium" as const }
+        : {
+            name: str(item?.name),
+            type: str(item?.type, "driver"),
+            impact:
+              item?.impact === "low" || item?.impact === "medium" || item?.impact === "high"
+                ? item.impact
+                : "medium"
+          }
+    ),
     evolution: {
-      timeline: [
-        "事件已发生并被识别为需要推演的对象。",
-        "用户开始区分事实、未知与怀疑点。",
-        "系统识别到这不是单点问题，而是结构性问题。",
-        "接下来将围绕关键变量与关系结构进入更深判断。"
-      ],
+      timeline:
+        arr<string>(evolution?.timeline).length > 0
+          ? arr<string>(evolution.timeline)
+          : arr<string>(evolution?.possibilities).length > 0
+          ? arr<string>(evolution.possibilities)
+          : str(evolution?.trend)
+          ? [str(evolution.trend)]
+          : [],
       current_result: {
-        explicit_result: "事件已进入结构化分析阶段。",
-        implicit_result: "真正决定走向的仍是隐藏变量与关键转折点。"
+        explicit_result:
+          str(evolution?.current_result?.explicit_result) ||
+          str(evolution?.trend) ||
+          "当前已进入分析阶段",
+        implicit_result:
+          str(evolution?.current_result?.implicit_result) ||
+          "隐藏变量仍在影响走向"
       }
     },
     future_projection: {
       most_likely_outcome: {
-        title: "进入进一步澄清与判断阶段",
-        description: "在补足关键信息前，事件会先表现为方向逐渐清晰，而不是立即出现终局。",
-        conditions: ["继续补充事实", "确认关键未知", "观察阶段变化"],
-        probability_score: 0.58
+        title: str(mostLikely?.title, "最可能结果"),
+        description: str(mostLikely?.description, "暂无描述"),
+        conditions: arr<string>(mostLikely?.conditions),
+        probability_score: num(mostLikely?.probability_score, 0.55)
       },
       second_outcome: {
-        title: "维持方向性判断",
-        description: "如果未知变量迟迟未被确认，系统只能给出中等置信度的路径推演。",
-        conditions: ["未知信息持续缺失", "过早下结论"],
-        probability_score: 0.29
+        title: str(secondOutcome?.title, "第二可能结果"),
+        description: str(secondOutcome?.description, "暂无描述"),
+        conditions: arr<string>(secondOutcome?.conditions),
+        probability_score: num(secondOutcome?.probability_score, 0.3)
       },
       extreme_outcome: {
-        title: "误把推断当事实",
-        description: "若将主观推断误当事实，后续行动可能偏离真正的结构问题。",
-        conditions: ["忽略未知变量", "在低确定性下强行动"],
-        probability_score: 0.13
+        title: str(extremeOutcome?.title, "极端结果"),
+        description: str(extremeOutcome?.description, "暂无描述"),
+        conditions: arr<string>(extremeOutcome?.conditions),
+        probability_score: num(extremeOutcome?.probability_score, 0.15)
       }
     },
-    turning_points: [
-      {
-        name: "关键未知变量是否被确认",
-        impact: "high"
-      },
-      {
-        name: "事件是否进入下一阶段",
-        impact: "high"
-      },
-      {
-        name: "参与方目标是否显性化",
-        impact: "medium"
-      }
-    ],
-    risks: [
-      {
-        name: "将推断误当事实",
-        severity: "high"
-      },
-      {
-        name: "只看表面现象，忽略底层结构",
-        severity: "high"
-      },
-      {
-        name: "在阶段未明时过早行动",
-        severity: "medium"
-      }
-    ],
-    interventions: [
-      {
-        name: "优先补充最关键的已知事实",
-        priority: 1
-      },
-      {
-        name: "明确区分事实、未知和推断",
-        priority: 2
-      },
-      {
-        name: "围绕关键转折点做持续观察",
-        priority: 3
-      }
-    ],
-    world_rules: [
-      "信息不完整时，结论要保持边界感。",
-      "表面现象往往不是决定结果的真正变量。",
-      "事件走向通常由结构、关系与阶段共同决定。"
-    ]
+    turning_points: arr<any>(raw?.turning_points).map((item: any) =>
+      typeof item === "string"
+        ? { name: item, impact: "high" as const }
+        : {
+            name: str(item?.name),
+            impact:
+              item?.impact === "low" || item?.impact === "medium" || item?.impact === "high"
+                ? item.impact
+                : "medium"
+          }
+    ),
+    risks: arr<any>(raw?.risks).map((item: any) =>
+      typeof item === "string"
+        ? { name: item, severity: "medium" as const }
+        : {
+            name: str(item?.name),
+            severity:
+              item?.severity === "low" || item?.severity === "medium" || item?.severity === "high"
+                ? item.severity
+                : "medium"
+          }
+    ),
+    interventions: arr<any>(raw?.interventions).map((item: any, idx: number) =>
+      typeof item === "string"
+        ? { name: item, priority: idx + 1 }
+        : {
+            name: str(item?.name),
+            priority: typeof item?.priority === "number" ? item.priority : idx + 1
+          }
+    ),
+    world_rules: arr<string>(raw?.world_rules)
   };
 }
 
@@ -305,7 +402,6 @@ async function requestLoom(input: LoomInput, compact = false) {
 8. risks 最多 3 条。
 9. interventions 最多 3 条。
 10. world_rules 最多 3 条。
-11. 每个 description 尽量控制在一句话。
 `
     : "";
 
@@ -320,11 +416,11 @@ async function requestLoom(input: LoomInput, compact = false) {
           loomSystemPrompt +
           `
 再次强调：
-- 只返回一个标准 JSON 对象
-- 不要返回 markdown
-- 不要返回 \`\`\`json
-- 不要返回任何解释
-- 所有属性名必须用双引号
+- 只返回一个 JSON 对象
+- event_anchor 必须是对象，不允许是字符串
+- information_state 必须包含 known_information / unknown_information / inferred_information
+- future_projection 必须包含 most_likely_outcome / second_outcome / extreme_outcome
+- turning_points / risks / interventions 必须是对象数组，不要返回纯字符串数组
 ` +
           compactRule
       },
@@ -336,7 +432,8 @@ async function requestLoom(input: LoomInput, compact = false) {
   });
 
   const content = response.choices?.[0]?.message?.content || "{}";
-  return extractJSON(content) as LoomOutput;
+  const raw = extractJSON(content);
+  return normalizeLoomOutput(raw, input);
 }
 
 export async function POST(req: Request) {
