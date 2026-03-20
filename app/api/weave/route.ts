@@ -5,13 +5,12 @@ import { buildLoomUserPrompt, loomSystemPrompt } from "../../../lib/loom-prompt"
 import type { LoomInput, LoomOutput } from "../../../types/loom";
 
 const MODEL_NAME = "MiniMax-M2.1";
+const RUN_MODE = process.env.LOOM_RUN_MODE || "real";
 
 const client = new OpenAI({
   apiKey: process.env.MINIMAX_API_KEY,
   baseURL: process.env.MINIMAX_BASE_URL || "https://api.minimaxi.com/v1"
 });
-
-const RUN_MODE = process.env.LOOM_RUN_MODE || "mock";
 
 const loomInputSchema = z.object({
   meta: z.object({
@@ -39,7 +38,7 @@ function maskKey(key?: string) {
   return `${key.slice(0, 4)}***${key.slice(-4)}`;
 }
 
-function extractFirstJsonObject(text: string): string {
+function extractBalancedJson(text: string): string {
   const start = text.indexOf("{");
   if (start === -1) {
     throw new Error("模型返回中没有找到 JSON 对象起点");
@@ -79,13 +78,33 @@ function extractFirstJsonObject(text: string): string {
   throw new Error("模型返回的 JSON 对象不完整");
 }
 
-function safeJsonParse(text: string): any {
+function cleanupJsonLike(text: string): string {
+  return text
+    .replace(/```json/gi, "")
+    .replace(/```/g, "")
+    .trim();
+}
+
+function extractJSON(text: string): any {
+  const raw = cleanupJsonLike(text);
+
   try {
-    return JSON.parse(text);
-  } catch {
-    const jsonText = extractFirstJsonObject(text);
-    return JSON.parse(jsonText);
+    return JSON.parse(raw);
+  } catch {}
+
+  try {
+    const balanced = extractBalancedJson(raw);
+    return JSON.parse(balanced);
+  } catch {}
+
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (match) {
+    try {
+      return JSON.parse(match[0]);
+    } catch {}
   }
+
+  throw new Error("模型返回不是合法JSON");
 }
 
 function buildMockOutput(input: LoomInput): LoomOutput {
@@ -93,12 +112,6 @@ function buildMockOutput(input: LoomInput): LoomOutput {
   const time = input.event_input.time || "时间未明";
   const stage = input.event_input.stage_hint || "前转折期";
   const scene = input.event_input.scene || "场景未明";
-
-  const known = input.event_input.known_facts.slice(0, 5);
-  const unknown = input.event_input.suspected_unknowns.slice(0, 5);
-
-  const domainText = input.event_input.domain || "通用事件";
-  const userGoal = input.event_input.user_goal || "判断这个事件接下来会怎么变";
 
   return {
     meta: {
@@ -113,30 +126,30 @@ function buildMockOutput(input: LoomInput): LoomOutput {
       scene_definition: scene
     },
     information_state: {
-      known_information: known.map((item) => ({
+      known_information: input.event_input.known_facts.slice(0, 5).map((item) => ({
         content: item,
         confidence: 0.92,
         source_type: "user_stated"
       })),
-      unknown_information: unknown.map((item) => ({
+      unknown_information: input.event_input.suspected_unknowns.slice(0, 5).map((item) => ({
         content: item,
         importance: "high"
       })),
       inferred_information: [
         {
-          content: `当前这个${domainText}事件已经进入需要明确结构与关键变量的阶段。`,
-          basis: "输入材料中的阶段提示 + 事件张力",
+          content: "当前事件已经进入需要明确关键变量与阶段判断的节点。",
+          basis: "输入材料中的事实、未知与问题目标",
           confidence: 0.8
         },
         {
-          content: "表面现象并不是全部，底层更可能存在资源、目标或边界上的错位。",
-          basis: "多变量事件的一般结构规律",
+          content: "表面现象之外，更深层可能是关系、资源、预期或边界的问题。",
+          basis: "多变量事件的常见结构特征",
           confidence: 0.76
         },
         {
-          content: `如果继续围绕“${userGoal}”推进，最关键的是先分清事实、未知与推断。`,
+          content: "在不完全信息下，更适合先做方向性推演，再做强结论。",
           basis: "事件推演流程规则",
-          confidence: 0.84
+          confidence: 0.83
         }
       ],
       uncertainty_level: "medium"
@@ -144,51 +157,39 @@ function buildMockOutput(input: LoomInput): LoomOutput {
     actors: [
       {
         name: "用户视角主体",
-        role: "事件描述者 / 直接承受者",
+        role: "事件描述者 / 决策者",
         surface_goal: "理解当前局势",
         real_goal: "降低不确定性并找到更优行动",
-        short_term_goal: "看清阶段与关键变量",
-        long_term_goal: "改善事件结果走向",
-        resources: [
-          "已有观察",
-          "事件描述能力",
-          "对局势的连续感知"
-        ],
-        constraints: [
-          "信息不完整",
-          "部分变量只能推断"
-        ]
+        short_term_goal: "识别阶段与关键变量",
+        long_term_goal: "改善事件走向",
+        resources: ["已有观察", "连续感知", "问题意识"],
+        constraints: ["信息不完整", "部分变量只能推断"]
       },
       {
-        name: "对方 / 外部主体",
-        role: "关键影响方",
-        surface_goal: "维持当前局面或推动自身利益",
-        real_goal: "在不确定结构中争取更优位置",
-        short_term_goal: "保持主动或降低风险",
-        long_term_goal: "获得更稳定的结果",
-        resources: [
-          "未知但可能关键的外部资源",
-          "结构位置"
-        ],
-        constraints: [
-          "同样面临信息不对称"
-        ]
+        name: "外部关键影响方",
+        role: "环境 / 市场 / 对方主体",
+        surface_goal: "维持自身状态或利益",
+        real_goal: "在结构中争取更优位置",
+        short_term_goal: "控制风险或保持主动",
+        long_term_goal: "形成更稳定结果",
+        resources: ["结构位置", "外部变量"],
+        constraints: ["同样面临不确定性"]
       }
     ],
     relationship_structure: {
-      summary: "当前事件中，表面叙事与底层结构之间存在错位，关系、资源和目标并未完全对齐。",
+      summary: "当前事件中，表面叙事与底层结构并未完全重合，关键变量仍在逐步显性化。",
       relations: [
         {
           from: "用户视角主体",
-          to: "对方 / 外部主体",
+          to: "外部关键影响方",
           type: "tension_or_dependency",
-          description: "双方之间既有互动依赖，也存在潜在张力，关键在于资源和目标是否一致。"
+          description: "双方之间既有互动依赖，也存在潜在张力，关键在于目标与资源是否一致。"
         }
       ],
       power_structure: {
         explicit_power_holder: "待进一步确认",
         implicit_power_holder: "更接近资源或结构核心的一方",
-        tension_point: "目标、资源与边界不一致"
+        tension_point: "目标、资源与边界尚未完全对齐"
       }
     },
     drivers: [
@@ -210,13 +211,13 @@ function buildMockOutput(input: LoomInput): LoomOutput {
     ],
     evolution: {
       timeline: [
-        "事件已经发生并被用户识别为需要推演的对象。",
+        "事件已发生并被识别为需要推演的对象。",
         "用户开始区分事实、未知与怀疑点。",
-        "系统识别到当前局势不是单点问题，而是结构性问题。",
+        "系统识别到这不是单点问题，而是结构性问题。",
         "接下来将围绕关键变量与关系结构进入更深判断。"
       ],
       current_result: {
-        explicit_result: "事件已被清晰命名并进入分析阶段。",
+        explicit_result: "事件已进入结构化分析阶段。",
         implicit_result: "真正决定走向的仍是隐藏变量与关键转折点。"
       }
     },
@@ -224,29 +225,19 @@ function buildMockOutput(input: LoomInput): LoomOutput {
       most_likely_outcome: {
         title: "进入进一步澄清与判断阶段",
         description: "在补足关键信息前，事件会先表现为方向逐渐清晰，而不是立即出现终局。",
-        conditions: [
-          "继续补充已知事实",
-          "持续确认关键未知变量",
-          "保持对阶段变化的观察"
-        ],
+        conditions: ["继续补充事实", "确认关键未知", "观察阶段变化"],
         probability_score: 0.58
       },
       second_outcome: {
-        title: "维持表面判断、底层不确定",
-        description: "若不继续补充关键变量，只能得到方向性结论，难以形成高置信决策。",
-        conditions: [
-          "未知信息持续缺失",
-          "过早下结论"
-        ],
+        title: "维持方向性判断",
+        description: "如果未知变量迟迟未被确认，系统只能给出中等置信度的路径推演。",
+        conditions: ["未知信息持续缺失", "过早下结论"],
         probability_score: 0.29
       },
       extreme_outcome: {
-        title: "误把推断当事实，导致误判",
-        description: "如果把主观推断当作已知事实，后续行动可能偏离真正的结构问题。",
-        conditions: [
-          "忽略未知信息的重要性",
-          "在低确定性下做强行动"
-        ],
+        title: "误把推断当事实",
+        description: "若将主观推断误当事实，后续行动可能偏离真正的结构问题。",
+        conditions: ["忽略未知变量", "在低确定性下强行动"],
         probability_score: 0.13
       }
     },
@@ -328,11 +319,12 @@ async function requestLoom(input: LoomInput, compact = false) {
         content:
           loomSystemPrompt +
           `
-你必须只输出一个 JSON 对象。
-不要输出 markdown。
-不要输出解释。
-不要输出代码块。
-不要在 JSON 前后添加任何字符。
+再次强调：
+- 只返回一个标准 JSON 对象
+- 不要返回 markdown
+- 不要返回 \`\`\`json
+- 不要返回任何解释
+- 所有属性名必须用双引号
 ` +
           compactRule
       },
@@ -344,7 +336,7 @@ async function requestLoom(input: LoomInput, compact = false) {
   });
 
   const content = response.choices?.[0]?.message?.content || "{}";
-  return safeJsonParse(content) as LoomOutput;
+  return extractJSON(content) as LoomOutput;
 }
 
 export async function POST(req: Request) {
@@ -364,7 +356,9 @@ export async function POST(req: Request) {
 
       if (
         firstMsg.includes("JSON 对象不完整") ||
-        firstMsg.includes("Unexpected end of JSON input")
+        firstMsg.includes("Unexpected end of JSON input") ||
+        firstMsg.includes("不是合法JSON") ||
+        firstMsg.includes("double-quoted property name")
       ) {
         const parsed = await requestLoom(input, true);
         return NextResponse.json(parsed);
