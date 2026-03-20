@@ -5,21 +5,33 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, AlertTriangle, Compass, GitBranch } from "lucide-react";
 import type { LoomOutput } from "../../types/loom";
 
+function safeReadJson(key: string) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    localStorage.removeItem(key);
+    return null;
+  }
+}
+
 export default function ResultPage() {
   const [result, setResult] = useState<LoomOutput | null>(null);
 
   useEffect(() => {
-    const raw = localStorage.getItem("loom_result");
-    if (raw) {
-      setResult(JSON.parse(raw));
-    }
+    const data = safeReadJson("loom_result");
+    if (data) setResult(data);
   }, []);
 
   return (
     <main className="min-h-screen bg-slate-100 text-slate-900">
       <div className="max-w-[1600px] mx-auto px-4 lg:px-8 py-6 lg:py-8">
         <div className="flex items-center justify-between mb-6">
-          <Link href="/weave" className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900">
+          <Link
+            href="/weave"
+            className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900"
+          >
             <ArrowLeft className="w-4 h-4" />
             返回编织过程
           </Link>
@@ -49,14 +61,19 @@ export default function ResultPage() {
                 result.future_projection.second_outcome,
                 result.future_projection.extreme_outcome
               ].map((item, idx) => (
-                <div key={item.title} className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6">
+                <div
+                  key={item.title}
+                  className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6"
+                >
                   <div className="flex items-center justify-between">
                     <div className="text-xl font-semibold">{item.title}</div>
                     <div className="w-9 h-9 rounded-2xl bg-slate-100 flex items-center justify-center text-sm font-semibold">
                       {idx + 1}
                     </div>
                   </div>
-                  <p className="mt-4 text-sm text-slate-600 leading-7">{item.description}</p>
+                  <p className="mt-4 text-sm text-slate-600 leading-7">
+                    {item.description}
+                  </p>
                 </div>
               ))}
             </div>
@@ -69,7 +86,10 @@ export default function ResultPage() {
                 </div>
                 <div className="mt-4 space-y-3">
                   {result.turning_points.map((item, idx) => (
-                    <div key={idx} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700"
+                    >
                       {item.name}
                     </div>
                   ))}
@@ -83,7 +103,10 @@ export default function ResultPage() {
                 </div>
                 <div className="mt-4 space-y-3">
                   {result.risks.map((item, idx) => (
-                    <div key={idx} className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+                    >
                       {item.name}
                     </div>
                   ))}
@@ -97,11 +120,28 @@ export default function ResultPage() {
                 </div>
                 <div className="mt-4 space-y-3">
                   {result.interventions.map((item, idx) => (
-                    <div key={idx} className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
+                    >
                       {item.name}
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+
+            <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm p-6 mt-6">
+              <div className="text-xl font-semibold">世界规律</div>
+              <div className="mt-4 grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {result.world_rules.map((rule, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 leading-7"
+                  >
+                    {rule}
+                  </div>
+                ))}
               </div>
             </div>
           </>
