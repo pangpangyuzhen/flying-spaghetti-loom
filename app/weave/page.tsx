@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Network, GitBranch, Layers3, Sparkles } from "lucide-react";
-import type { LoomInput, LoomOutput } from "../../types/loom";
+import type { LoomInput } from "../../types/loom";
 
 function safeReadJson(key: string) {
   try {
@@ -85,6 +85,9 @@ export default function WeavePage() {
 
       const data = await res.json();
 
+      // 无论成功失败，先把原始返回存下来，方便结果页展示
+      localStorage.setItem("loom_result_raw", JSON.stringify(data));
+
       if (!res.ok) {
         throw new Error(
           data?.error ||
@@ -94,7 +97,7 @@ export default function WeavePage() {
         );
       }
 
-      localStorage.setItem("loom_result", JSON.stringify(data as LoomOutput));
+      localStorage.setItem("loom_result", JSON.stringify(data));
       window.location.href = "/result";
     } catch (err: any) {
       setError(err.message || "推演失败");
